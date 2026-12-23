@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sabir Ameen Motors — Live Dashboard</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:14px;background:#101820;color:#fff;font-family:Arial,sans-serif}
+header{background:#e8b923;color:#101820;padding:20px;border-radius:15px;text-align:center}
+header h1{margin:0;font-size:22px}header p{margin:7px 0 0}
+section,.card{background:#202d38;border:1px solid #394c5b;border-radius:13px;padding:15px;margin:13px 0}
+.dashboard{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:15px 0}
+.card{text-align:center;margin:0}.card small{font-size:11px;color:#bdc9d1}.card strong{display:block;font-size:27px;color:#e8b923;margin-top:10px}
+h2{font-size:17px;margin:0 0 12px}input,button{width:100%;padding:12px;margin:7px 0;border:0;border-radius:8px;font-size:15px}
+input{background:#fff;color:#111}button{background:#e8b923;color:#101820;font-weight:bold;cursor:pointer}
+.secondary{background:#344b5b;color:#fff}.danger{background:#9f3030;color:#fff}
+label{display:block;font-size:13px;color:#cbd5dc;margin-top:7px}
+.stock,.entry{padding:12px 0;border-bottom:1px solid #394c5b;font-size:13px;line-height:1.7}
+.stock strong{color:#55d99a}.stock small{display:block;color:#bdc9d1}
+.hint{font-size:12px;color:#bdc9d1;line-height:1.5}
+#app{display:none}#login{max-width:480px;margin:20px auto}
+#status{font-size:12px;margin-top:10px;color:#183326}
+#popup{display:none;position:fixed;inset:0;background:#000c;align-items:center;justify-content:center;padding:20px;z-index:5}
+.popupbox{background:#20313e;border:2px solid #e8b923;padding:25px 20px;border-radius:18px;text-align:center;width:100%;max-width:340px}
+.popupbox h2{color:#e8b923}
+.topline{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.topline button{width:auto;padding:9px 12px;margin:0}
+</style>
+</head>
+<body>
+<header>
+<h1>SABIR AMEEN MOTORS</h1>
+<p>LIVE STOCK MANAGEMENT DASHBOARD</p>
+<div id="syncStatus">Connecting…</div>
+</header>
+
+<section id="login">
+<h2>Business Login</h2>
+<input id="email" type="email" autocomplete="username" placeholder="Authorized email address">
+<input id="password" type="password" autocomplete="current-password" placeholder="Password">
+<button id="loginBtn" onclick="login()">LOGIN</button>
+<p class="hint">Use the Firebase email/password account already created for this business. Both phones should sign in with the same authorized account.</p>
+<div id="loginError" class="hint"></div>
+</section>
+
+<main id="app">
+<section class="topline">
+<div><b>Online account connected</b><div class="hint" id="userEmail"></div></div>
+<button class="secondary" onclick="logout()">LOG OUT</button>
+</section>
+
+<div class="dashboard">
+<div class="card"><small>TOTAL STOCK RECEIVED</small><strong id="received">0</strong></div>
+<div class="card"><small>ALL-TIME SOLD</small><strong id="sold">0</strong></div>
+<div class="card"><small>AVAILABLE STOCK</small><strong id="available">0</strong></div>
+<div class="card"><small>DAILY SALES</small><strong id="daily">0</strong></div>
+<div class="card"><small>MONTHLY SALES</small><strong id="monthly">0</strong></div>
+</div>
+
+<section>
+<h2>📊 Sales Report</h2>
+<label>Daily sales date</label><input type="date" id="reportDate">
+<label>Monthly sales</label><input type="month" id="reportMonth">
+</section>
+
+<section><h2>📦 Stock Availability</h2><div id="stockList">No stock available.</div></section>
+
+<section>
+<h2>➕ Add Factory Stock</h2>
+<input id="model" placeholder="Vehicle / stock name">
+<input id="qty" type="number" min="1" step="1" placeholder="Quantity received">
+<label>Receiving date</label><input type="date" id="stockDate">
+<button onclick="addStock()">ADD NEW STOCK</button>
+</section>
+
+<section>
+<h2>🛒 Record Sales</h2>
+<input id="saleModel" placeholder="Vehicle / stock name">
+<input id="saleQty" type="number" min="1" step="1" placeholder="Quantity sold">
+<label>Sale date</label><input type="date" id="saleDate">
+<button onclick="addSale()">RECORD SALE</button>
+</section>
+
+<section><h2>📅 Stock Receiving History</h2><div id="stockHistory">No stock history.</div></section>
+<section><h2>📅 Sales History</h2><div id="salesHistory">No sales history.</div></section>
+
+<section>
+<h2>📱 Backup & Restore</h2>
+<button onclick="downloadBackup()">DOWNLOAD BACKUP</button>
+<input type="file" id="restoreFile" accept=".json,application/json">
+<button class="secondary" onclick="restoreBackup()">RESTORE BACKUP</button>
+<p class="hint">Online sync is automatic while both phones are connected to the internet. Keep occasional backups too.</p>
+</section>
+</main>
+
+<div id="popup"><div class="popupbox"><div style="font-size:42px">🎉</div><h2 id="popupTitle">CONGRATULATIONS!</h2><p id="popupMessage"></p><button onclick="closePopup()">CONTINUE</button></div></div>
+
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
+<script>
+const firebaseConfig = {
+  apiKey: "AIzaSyBW6e3gS5mXd74fZnKogj5mpDnLcfBfx4Y",
+  authDomain: "sabir-ameen-motors.firebaseapp.com",
+  databaseURL: "https://sabir-ameen-motors-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "sabir-ameen-motors",
+  storageBucket: "sabir-ameen-motors.firebasestorage.app",
+  messagingSenderId: "621513253129",
+  appId: "1:621513253129:web:fc486a7194ea15b6fe33d8",
+  measurementId: "G-2CVV5K4S7K"
+};
+firebase.initializeApp(firebaseConfig);
+const auth=firebase.auth();
+const db=firebase.database();
+const dataRef=db.ref("businessData");
+let data={stock:[],sales:[],stockHistory:[],received:0,sold:0,updated:null};
+let dataListener=null;
+const $=id=>document.getElementById(id);
+function blankData(){return {stock:[],sales:[],stockHistory:[],received:0,sold:0,updated:new Date().toISOString()};}
+function today(){const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;}
+function setupDates(){
+ const d=new Date();d.setFullYear(d.getFullYear()-4);
+ const min=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+ ["stockDate","saleDate","reportDate"].forEach(id=>{$(id).min=min;$(id).max=today();$(id).value=today();});
+ $("reportMonth").min=min.slice(0,7);$("reportMonth").max=today().slice(0,7);$("reportMonth").value=today().slice(0,7);
+}
+function validDate(v){return !!v&&v>= $("stockDate").min&&v<=today();}
+function dateText(v){return new Date(v).toLocaleString("en-GB",{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"});}
+function escapeHTML(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function popup(t,m){$("popupTitle").textContent=t;$("popupMessage").textContent=m;$("popup").style.display="flex";}
+function closePopup(){$("popup").style.display="none";}
+function setStatus(t){$("syncStatus").textContent=t;}
+function login(){
+ $("loginError").textContent="";
+ const email=$("email").value.trim(),password=$("password").value;
+ if(!email||!password){$("loginError").textContent="Enter your email and password.";return;}
+ $("loginBtn").disabled=true;
+ auth.signInWithEmailAndPassword(email,password).catch(e=>{$("loginError").textContent=authMessage(e.code);}).finally(()=>{$("loginBtn").disabled=false;});
+}
+function authMessage(code){
+ const messages={"auth/invalid-email":"Email address is not valid.","auth/user-not-found":"No account found for this email.","auth/wrong-password":"Incorrect password.","auth/invalid-credential":"Email or password is incorrect.","auth/too-many-requests":"Too many attempts. Try again later.","auth/network-request-failed":"Check your internet connection."};
+ return messages[code]||"Login failed: "+code;
+}
+function logout(){if(dataListener){dataRef.off("value",dataListener);dataListener=null;}auth.signOut();}
+auth.onAuthStateChanged(user=>{
+ if(user){
+  $("login").style.display="none";$("app").style.display="block";$("userEmail").textContent=user.email||"Authorized user";
+  setStatus("Signed in — connecting to live database…");
+  dataListener=snapshot=>{
+   const incoming=snapshot.val();
+   if(incoming){data={...blankData(),...incoming};}
+   else {data=blankData();dataRef.set(data).catch(e=>setStatus("Database error: "+e.message));}
+   render();setStatus("🟢 Live sync connected");
+  };
+  dataRef.on("value",dataListener,error=>setStatus("Sync error: "+error.message));
+ }else{
+  $("login").style.display="block";$("app").style.display="none";$("userEmail").textContent="";setStatus("Please log in");
+ }
+});
+function commit(mutator){
+ return dataRef.transaction(current=>{
+  const d=current||blankData();
+  d.stock=Array.isArray(d.stock)?d.stock:[];d.sales=Array.isArray(d.sales)?d.sales:[];
+  d.stockHistory=Array.isArray(d.stockHistory)?d.stockHistory:[];
+  mutator(d);d.received=d.stock.reduce((a,x)=>a+Number(x.received||0),0);
+  d.sold=d.sales.reduce((a,x)=>a+Number(x.qty||0),0);d.updated=new Date().toISOString();
+  return d;
+ },undefined,false);
+}
+async function addStock(){
+ const name=$("model").value.trim(),qty=Number($("qty").value),date=$("stockDate").value;
+ if(!name||!Number.isInteger(qty)||qty<=0||!validDate(date)){alert("Enter a stock name, positive whole quantity and valid date.");return;}
+ const result=await commit(d=>{
+  let item=d.stock.find(x=>x.name.toLowerCase()===name.toLowerCase());
+  if(item)item.received+=qty;else d.stock.push({name,received:qty,sold:0});
+  d.stockHistory.push({name,qty,date:date+"T12:00:00"});
+ });
+ if(!result.committed){alert("Could not save stock. Check your connection and database rules.");return;}
+ $("model").value="";$("qty").value="";popup("🎉 CONGRATULATIONS!",qty+" "+name+" received from factory on "+date+".");
+}
+async function addSale(){
+ const name=$("saleModel").value.trim(),qty=Number($("saleQty").value),date=$("saleDate").value;
+ if(!name||!Number.isInteger(qty)||qty<=0||!validDate(date)){alert("Enter a stock name, positive whole quantity and valid date.");return;}
+ let problem="";
+ const before=data;
+ const result=await commit(d=>{
+  const item=d.stock.find(x=>x.name.toLowerCase()===name.toLowerCase());
+  if(!item){problem="Stock name not found. Check the spelling.";return;}
+  if(qty>item.received-item.sold){problem="Not enough available stock.";return;}
+  item.sold+=qty;d.sales.push({name,qty,date:date+"T12:00:00"});
+ });
+ if(problem){alert(problem);return;}
+ if(!result.committed){alert("Could not save sale. Check your connection and database rules.");return;}
+ $("saleModel").value="";$("saleQty").value="";
+ const allSold=data.sold,dayTotal=data.sales.filter(s=>s.date.slice(0,10)===date).reduce((a,s)=>a+s.qty,0);
+ const monthTotal=data.sales.filter(s=>s.date.slice(0,7)===date.slice(0,7)).reduce((a,s)=>a+s.qty,0);
+ const oldDay=dayTotal-qty,oldMonth=monthTotal-qty,oldAll=allSold-qty;
+ const notices=[];
+ for(let n=(Math.floor(oldDay/5)+1)*5;n<=dayTotal;n+=5)notices.push("Daily milestone: "+n+" sold on "+date+".");
+ for(let n=(Math.floor(oldMonth/40)+1)*40;n<=monthTotal;n+=40)notices.push("Monthly milestone: "+n+" sold in "+date.slice(0,7)+".");
+ for(let n=(Math.floor(oldAll/100)+1)*100;n<=allSold;n+=100)notices.push("All-time milestone: "+n+" sold!");
+ popup(notices.length?"🏆 CONGRATULATIONS!":"✅ SALE SUCCESSFUL!",notices.length?notices.join(" "):"Sale recorded for "+date+".");
+}
+function render(){
+ const day=$("reportDate").value||today(),month=$("reportMonth").value||today().slice(0,7);
+ $("received").textContent=data.received||0;$("sold").textContent=data.sold||0;
+ $("available").textContent=(data.received||0)-(data.sold||0);
+ $("daily").textContent=data.sales.filter(s=>s.date.slice(0,10)===day).reduce((a,s)=>a+s.qty,0);
+ $("monthly").textContent=data.sales.filter(s=>s.date.slice(0,7)===month).reduce((a,s)=>a+s.qty,0);
+ $("stockList").innerHTML=data.stock.map(x=>`<div class="stock"><b>${escapeHTML(x.name)}</b> <strong>${x.received-x.sold} Available</strong><small>Received: ${x.received} | Sold: ${x.sold}</small></div>`).join("")||"No stock available.";
+ $("stockHistory").innerHTML=[...data.stockHistory].sort((a,b)=>b.date.localeCompare(a.date)).map(x=>`<div class="entry"><b>${escapeHTML(x.name)}</b><br>Quantity received: ${x.qty}<br>Date: ${dateText(x.date)}</div>`).join("")||"No stock history.";
+ $("salesHistory").innerHTML=[...data.sales].sort((a,b)=>b.date.localeCompare(a.date)).map(x=>`<div class="entry"><b>${escapeHTML(x.name)}</b><br>Quantity sold: ${x.qty}<br>Date: ${dateText(x.date)}</div>`).join("")||"No sales history.";
+}
+function downloadBackup(){
+ const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),a=document.createElement("a");
+ a.href=url;a.download="Sabir-Ameen-Motors-Backup.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+async function restoreBackup(){
+ const file=$("restoreFile").files[0];if(!file){alert("Choose a JSON backup file first.");return;}
+ try{
+  const d=JSON.parse(await file.text());
+  if(!Array.isArray(d.stock)||!Array.isArray(d.sales)||!Array.isArray(d.stockHistory))throw Error("Invalid backup");
+  if(!confirm("Replace the online business data on both phones with this backup?"))return;
+  const result=await dataRef.set({...d,updated:new Date().toISOString()});
+  alert("Backup restored to the online database.");
+ }catch(e){alert("Could not restore this backup. Check that it is a valid dashboard JSON file.");}
+ $("restoreFile").value="";
+}
+$("reportDate").addEventListener("change",render);$("reportMonth").addEventListener("change",render);
+setupDates();
+</script>
+</body>
+</html>
